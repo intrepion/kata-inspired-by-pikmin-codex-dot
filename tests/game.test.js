@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createGame,stepGame,command,hydrateGame,BASE,ZONES,FIELD_LIMIT} from '../src/game.js';
+import {createGame,stepGame,command,hydrateGame,BASE,ZONES,FIELD_LIMIT} from '../src/game.ts';
 const run=(s,seconds,input={})=>{for(let t=0;t<seconds;t+=.05)stepGame(s,.05,input);return s;};
 const throwAt=(s,type,o,count)=>{command(s,'select',{type});for(let i=0;i<count;i++){command(s,'throw',o);run(s,.75);}};
 test('campaign starts with three types, 30 parts across five zones, and two day lengths',()=>{const s=createGame();assert.equal(s.units.length,30);assert.equal(s.duration,240);assert.equal(createGame({mode:'classic'}).duration,780);assert.equal(ZONES.length,5);assert.equal(s.objects.filter(o=>o.kind==='part').length,6);});
