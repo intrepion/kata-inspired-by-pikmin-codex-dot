@@ -17,3 +17,9 @@ jobs:
       - run: npm run check
       - run: npm test
       - run: npm run build
+      - name: Install locked coverage tooling
+        if: github.event_name == 'pull_request'
+        run: npm ci --prefix .github/coverage --ignore-scripts --no-audit --no-fund
+      - name: Report authored gameplay coverage
+        if: github.event_name == 'pull_request'
+        run: node .github/coverage/run.mjs /tmp/morrow-garden-coverage.json
