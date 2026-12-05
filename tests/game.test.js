@@ -63,3 +63,76 @@ test('reserve commands protect the field away from the nest and reject invalid o
   assert.equal(s.units.filter(u=>u.type==='blue').length,10);
   assert.equal(s.reserves.yellow,original.reserves.yellow);
 });
+
+test('a winding-up Mossback hits exposed scouts and the captain, then survivors can haul it', () => {
+  const s = createGame();
+  const enemy = s.objects.find(o => o.kind === 'enemy');
+  s.objects = [enemy];
+  s.player = {x: enemy.x, z: enemy.z + 2, hp: 100};
+  const [exposed, ...crew] = s.units.filter(u => u.type === 'blue').slice(0, 6);
+  s.units = [exposed, ...crew];
+  Object.assign(exposed, {x: enemy.x, z: enemy.z, state: 'idle'});
+  for (const u of crew) Object.assign(u, {x: 0, z: 15, state: 'idle'});
+  enemy.cooldown = 0;
+  stepGame(s, .05);
+  assert.ok(enemy.windup > 0);
+  assert.match(s.toast, /winding up/);
+  run(s, 1.4);
+  assert.equal(s.player.hp, 82);
+  assert.equal(s.lost, 1);
+  assert.equal(s.units.some(u => u.id === exposed.id), false);
+  assert.match(s.toast, /1 scout lost/);
+
+  s.player = {...BASE, hp: 82};
+  for (const u of crew) Object.assign(u, {x: enemy.x, z: enemy.z, state: 'idle'});
+  run(s, .5);
+  assert.ok(enemy.hp < enemy.maxHp);
+  run(s, 4);
+  assert.equal(enemy.kind, 'carcass');
+  assert.ok(crew.every(u => u.state === 'carry'));
+  assert.equal(enemy.typeForPath, 'blue');
+  run(s, 30);
+  assert.equal(enemy.done, true);
+  assert.equal(s.totalGrown, enemy.value);
+  assert.equal(s.units.filter(u => u.state === 'seed').length, enemy.value);
+});
+
+test('the clock ends field actions at sunset, and restarting retains the day length', () => {
+  const s = createGame({mode: 'classic'});
+  command(s, 'nextDay');
+  assert.equal(s.day, 1);
+  command(s, 'pluck');
+  assert.match(s.toast, /Move close to seedlings/);
+  s.time = s.duration - .05;
+  stepGame(s, .1);
+  assert.equal(s.phase, 'sunset');
+  const saved = structuredClone(s);
+  stepGame(s, .1, {moveX: 1, whistle: true});
+  command(s, 'throw');
+  assert.deepEqual(s, saved);
+
+  command(s, 'nextDay');
+  assert.equal(s.day, 2);
+  assert.equal(s.zone, 0);
+  const restarted = command(s, 'restart');
+  assert.equal(restarted.day, 1);
+  assert.equal(restarted.time, 0);
+  assert.equal(restarted.duration, 780);
+});
+
+test('invalid throw vectors leave scouts available, but a default throw uses the saved aim', () => {
+  const s = createGame();
+  const before = structuredClone(s.units);
+  command(s, 'throw', {x: Infinity});
+  command(s, 'throw', {z: NaN});
+  assert.deepEqual(s.units, before);
+  s.aim = {x: s.player.x, z: s.player.z};
+  command(s, 'throw');
+  const thrown = s.units.find(u => u.state === 'air');
+  assert.ok(thrown);
+  assert.equal(thrown.landX, s.aim.x);
+  assert.equal(thrown.landZ, s.aim.z);
+  command(s, 'dismiss');
+  assert.equal(thrown.state, 'air');
+  assert.equal(s.units.filter(u => u.state === 'idle').length, 29);
+});
