@@ -40,6 +40,17 @@ test('title to real expedition, field controls and resume across sunset',async()
  key('Escape');assert.match(get('#overlay').innerHTML,/small hands/i);click('close-dialog');
  doc.querySelectorAll('[data-mode]').find(x=>x.dataset.mode==='classic').click();click('start');
  assert.equal(JSON.parse(stored).duration,780);assert.equal(get('#menu').hidden,true);assert.equal(get('#hud').dataset.day,1);
+ key('Tab');
+ assert.match(get('#overlay').innerHTML,/Withdraw scouts or store your followers/);
+ const reserveBefore=JSON.parse(stored).reserves.yellow;
+ const yellowBefore=JSON.parse(stored).units.filter(u=>u.type==='yellow').length;
+ doc.querySelectorAll('[data-store]').find(b=>b.dataset.store==='yellow').click();
+ assert.equal(JSON.parse(stored).reserves.yellow,reserveBefore+10);
+ assert.equal(JSON.parse(stored).units.filter(u=>u.type==='yellow').length,yellowBefore-10);
+ doc.querySelectorAll('[data-deploy]').find(b=>b.dataset.deploy==='yellow').click();
+ assert.equal(JSON.parse(stored).reserves.yellow,reserveBefore);
+ assert.equal(JSON.parse(stored).units.filter(u=>u.type==='yellow').length,yellowBefore);
+ click('close-dialog');
  const x=Number(get('#hud').dataset.x);key('ArrowRight');step(3);win.emit('keyup',{key:'ArrowRight'});
  assert.ok(Number(get('#hud').dataset.x)>x);
  key('2');assert.equal(get('#hud').dataset.selected,'yellow');key('q');assert.equal(get('#hud').dataset.selected,'blue');
