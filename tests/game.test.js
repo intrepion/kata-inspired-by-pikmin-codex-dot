@@ -33,3 +33,33 @@ test('public center throw onto stone gate lands at safe work point, blasts and r
 test('public center throw onto wooden gate works without solid collision',()=>{const s=createGame(),gate=s.objects.find(o=>o.kind==='gate'&&!o.stone),u=s.units[0];s.player={x:0,z:1,hp:100};u.x=0;u.z=1;command(s,'throw',{x:gate.x,z:gate.z});run(s,1.2);assert.ok(gate.hp<gate.maxHp);assert.equal(u.state,'work');assert.ok(u.z>gate.z+gate.d/2);});
 test('extinct type receives a recoverable seed at next dawn without duplicating survivors',()=>{const s=createGame();s.units=s.units.filter(u=>u.type!=='blue');s.reserves.blue=0;command(s,'endDay');command(s,'nextDay',{zone:0});const blues=s.units.filter(u=>u.type==='blue');assert.equal(blues.length,1);assert.equal(blues[0].state,'seed');assert.equal(s.reserves.blue,0);assert.ok(s.events.some(e=>e.includes('extinction recovery')));s.player={...s.player,...BASE};command(s,'pluck');assert.equal(blues[0].state,'follow');assert.ok(hydrateGame(s));command(s,'endDay');command(s,'nextDay',{zone:0});assert.equal(s.units.filter(u=>u.type==='blue').length,1);});
 test('inactive planted survivor prevents extinction respawn and full field respects cap',()=>{const s=createGame(),seed={...s.units.find(u=>u.type==='blue'),state:'seed'};s.units=s.units.filter(u=>u.type!=='blue');s.reserves.blue=0;s.worlds[1]={objects:[],seedlings:[seed]};command(s,'endDay');command(s,'nextDay',{zone:0});assert.equal(s.units.filter(u=>u.type==='blue').length,0);const full=createGame(),template=full.units[0];full.units=Array.from({length:100},()=>({...template,id:full.nextId++,state:'seed'}));full.reserves.blue=0;command(full,'endDay');command(full,'nextDay',{zone:0});assert.equal(full.units.length,100);assert.equal(full.reserves.blue,1);});
+
+test('reserve commands protect the field away from the nest and reject invalid orders',()=>{
+  const s=createGame();
+  s.player={x:16,z:0,hp:100};
+  const original=structuredClone({units:s.units,reserves:s.reserves});
+  command(s,'deploy',{type:'yellow',count:4});
+  assert.match(s.toast,/return to the landing nest to withdraw/i);
+  command(s,'store',{type:'yellow',count:4});
+  assert.match(s.toast,/return to the landing nest to store/i);
+  assert.deepEqual({units:s.units,reserves:s.reserves},original);
+
+  s.player={...s.player,...BASE};
+  for(const action of ['deploy','store']){
+    for(const payload of [{type:'unknown'},{type:'yellow',count:Infinity}]){
+      command(s,action,payload);
+      assert.deepEqual({units:s.units,reserves:s.reserves},original);
+    }
+    command(s,action,{type:'yellow',count:-5});
+    assert.deepEqual({units:s.units,reserves:s.reserves},original);
+  }
+
+  command(s,'select',{type:'blue'});
+  command(s,'store');
+  assert.equal(s.reserves.blue,original.reserves.blue+10);
+  assert.equal(s.units.filter(u=>u.type==='blue').length,0);
+  command(s,'deploy');
+  assert.equal(s.reserves.blue,original.reserves.blue);
+  assert.equal(s.units.filter(u=>u.type==='blue').length,10);
+  assert.equal(s.reserves.yellow,original.reserves.yellow);
+});
