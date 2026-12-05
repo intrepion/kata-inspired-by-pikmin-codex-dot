@@ -88,3 +88,34 @@ test('title to real expedition, field controls and resume across sunset',async()
  deny=true;win.emit('pagehide');assert.match(get('#toast').textContent,/cannot be saved/);step();
  assert.ok(renderCalls.some(x=>x.phase==='playing'&&x.opts.menu===false));
 });
+
+test('saved expeditions reject invalid state and rebuild transient fields',async()=>{
+ const {createGame,hydrateGame}=await import('../../../src/game.ts');
+ const fresh=()=>createGame({mode:'classic'});
+ assert.equal(hydrateGame('{'),null);
+ for(const [label,change] of [
+  ['unknown phase',s=>{s.phase='paused';}],
+  ['out of bounds player',s=>{s.player.z=31;}],
+  ['negative time',s=>{s.time=-1;}],
+  ['invalid reserve',s=>{s.reserves.red=-1;}],
+  ['duplicate unit id',s=>{s.units[1].id=s.units[0].id;}],
+  ['invalid maturity',s=>{s.units[0].maturity=3;}],
+  ['incomplete airborne scout',s=>{s.units[0].state='air';delete s.units[0].startX;}],
+  ['unknown saved zone',s=>{s.worlds={9:{objects:[],seedlings:[]}};}],
+  ['non-seed in saved seedlings',s=>{s.worlds={0:{objects:[],seedlings:[s.units[0]]}};}],
+  ['next id collides',s=>{s.nextId=s.units[0].id;}],
+  ['recovered count has no component',s=>{s.recovered=1;}],
+  ['invalid component id',s=>{s.recovered=1;s.recoveredIds=[4007];}],
+ ]){
+  const s=fresh();change(s);assert.equal(hydrateGame(JSON.stringify(s)),null,label);
+ }
+ const saved=fresh();
+ saved.duration=1;saved.whistleRadius=99;saved.aim={x:99,z:0};
+ saved.events=[123,...Array.from({length:26},(_,i)=>'event '+i)];
+ saved.units[0].path=[{x:1,z:1}];saved.units[0].pathAge=12;
+ const hydrated=hydrateGame(JSON.stringify(saved));
+ assert.ok(hydrated);assert.equal(hydrated.duration,780);
+ assert.equal(hydrated.whistleRadius,0);assert.deepEqual(hydrated.aim,{x:0,z:15});
+ assert.deepEqual(hydrated.units[0].path,[]);assert.equal(hydrated.units[0].pathAge,0);
+ assert.equal(hydrated.events.length,25);assert.equal(hydrated.events[0],'event 1');
+});
