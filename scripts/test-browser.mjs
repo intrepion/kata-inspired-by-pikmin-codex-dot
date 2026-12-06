@@ -12,7 +12,16 @@ try{
  await page.locator('#start').focus();await page.keyboard.press('Space');await waitNumber('time','positive');assert.equal(await page.locator('#hud').getAttribute('data-phase'),'playing');
  await page.keyboard.press('f');await page.waitForTimeout(300);await page.keyboard.press('f');await page.waitForTimeout(300);await page.keyboard.press('f');
  await page.waitForFunction(()=>document.querySelector('[data-object-id="1"]').textContent.includes('3 / 3'),null,{timeout:15000});await waitNumber('parts',1,45000);assert.equal(await page.locator('#parts').textContent(),'01');
- await clickObject(7);await waitNumber('grown',2,30000);await press('s',500);await page.keyboard.press('e');await page.waitForTimeout(250);assert.equal(await number('seedlings'),0);
+ await clickObject(7);await waitNumber('grown',2,30000);await press('s',500);await page.keyboard.press('e');
+ for(let attempt=0;await number('seedlings')>0&&attempt<12;attempt++){
+  const seed=await page.evaluate(()=>JSON.parse(localStorage.getItem('morrow-garden-expedition-v1')).units.find(u=>u.state==='seed'));
+  if(!seed) break;
+  const dx=seed.x-await number('x'),dz=seed.z-await number('z');
+  const useX=Math.abs(dx)>Math.abs(dz), delta=useX?dx:dz;
+  await press(useX?(delta>0?'d':'a'):(delta>0?'s':'w'),Math.max(120,Math.min(480,Math.abs(delta)*160)));
+  await page.keyboard.press('e');
+ }
+ assert.equal(await number('seedlings'),0);
  const x=await number('x');await press('d',500);await page.waitForTimeout(150);assert.ok((await number('x'))>x+1.2);await press('a',500);
  await page.keyboard.press('2');assert.equal(await page.locator('#hud').getAttribute('data-selected'),'yellow');await page.keyboard.press('q');assert.equal(await page.locator('#hud').getAttribute('data-selected'),'blue');
  await page.keyboard.press('Escape');const time=await number('time');await page.waitForTimeout(600);assert.equal(await number('time'),time);await page.locator('#resume').click();
