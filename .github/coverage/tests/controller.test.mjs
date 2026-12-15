@@ -31,8 +31,8 @@ Object.assign(globalThis,{document:doc,window:win,localStorage:{getItem:()=>stor
 Object.defineProperty(globalThis,'performance',{value:{now:()=>now},configurable:true});
 registerHooks({resolve(s,c,next){if(c.parentURL?.endsWith('/src/main.ts')){if(s==='./style.css')return next('data:text/javascript,export {}',c);if(s==='./scene.js')return next(new URL('./scene-boundary.mjs',import.meta.url).href,c);}return next(s,c);}});
 const click=id=>get('#'+id).click(), key=k=>win.emit('keydown',{key:k});
-const step=(n=1)=>{for(let i=0;i<n;i++)queue.shift()(now+=200);};
-test('title to real expedition, field controls and resume across sunset',async()=>{
+const step=(n=1,ms=200)=>{for(let i=0;i<n;i++)queue.shift()(now+=ms);};
+test('title to real expedition, field controls and resume across sunset',async t=>{
  await import('../../../src/main.ts');
  assert.equal(get('#continue').hidden,true);assert.equal(get('#loading').hidden,true);
  click('continue');assert.match(get('#toast').textContent,/no compatible saved expedition/i);
@@ -87,6 +87,8 @@ test('title to real expedition, field controls and resume across sunset',async()
  assert.equal(field.capture,7);field.emit('pointerup');field.emit('pointercancel');
  deny=true;win.emit('pagehide');assert.match(get('#toast').textContent,/cannot be saved/);step();
  assert.ok(renderCalls.some(x=>x.phase==='playing'&&x.opts.menu===false));
+ await t.test('field input, timed saves and terminal journals',verifyFieldAndJournals);
+ await t.test('target cards show distinct jobs and clear away from work',verifyTargetCards);
 });
 
 test('saved expeditions reject invalid state and rebuild transient fields',async()=>{
@@ -119,3 +121,117 @@ test('saved expeditions reject invalid state and rebuild transient fields',async
  assert.deepEqual(hydrated.units[0].path,[]);assert.equal(hydrated.units[0].pathAge,0);
  assert.equal(hydrated.events.length,25);assert.equal(hydrated.events[0],'event 1');
 });
+
+async function verifyFieldAndJournals(){
+ const {createGame}=await import('../../../src/game.ts');
+ deny=false;
+ click('pause'); // Enables the field cues without requiring real audio hardware.
+ const tones=[];
+ globalThis.AudioContext=class {
+  state='suspended';currentTime=1;destination={};
+  resume(){this.state='running';}
+  createOscillator(){
+   let frequency=0;
+   return {frequency:{setValueAtTime(f){frequency=f;},exponentialRampToValueAtTime(){}},connect(){},start(){tones.push(frequency);},stop(){}};
+  }
+  createGain(){return {gain:{setValueAtTime(){},exponentialRampToValueAtTime(){}},connect(){}};}
+ };
+ click('sound');
+ assert.deepEqual(tones,[700]);
+ click('sound');
+ assert.equal(get('#sound').textContent,'Sound: off');
+ click('sound');
+ click('pause');assert.equal(get('#overlay').hidden,true);
+ click('pluck');key('e');click('throw');key('f');click('dismiss');key('x');
+ assert.ok(tones.includes(500)&&tones.includes(850));
+ assert.equal(JSON.parse(stored).units.filter(u=>u.state==='follow').length,0);
+ const field=get('#world'), stick=get('#joystick');
+ field.emit('pointerdown',{clientX:300,clientY:300,button:0,pointerType:'mouse',pointerId:4});
+ assert.equal(field.capture,4);step(4);field.emit('pointerup');
+ assert.equal(get('#target-card').hidden,true);
+ stick.onpointerdown({clientX:50,clientY:50,pointerId:12,preventDefault(){}});
+ assert.equal(get('#joystick span').style.transform,'translate(0px,0px)');
+ stick.onpointermove({clientX:100,clientY:97,pointerId:99});
+ assert.equal(get('#joystick span').style.transform,'translate(0px,0px)');
+ stick.onpointerup();
+ const x=Number(get('#hud').dataset.x), z=Number(get('#hud').dataset.z);
+ key('a');key('w');step(4);win.emit('keyup',{key:'a'});win.emit('keyup',{key:'w'});
+ assert.ok(Number(get('#hud').dataset.x)<x&&Number(get('#hud').dataset.z)<z);
+ const beforeAutosave=JSON.parse(stored).time;key('s');step(31);win.emit('keyup',{key:'s'});
+ assert.ok(JSON.parse(stored).time>beforeAutosave);
+ assert.equal(get('#toast').classes.has('visible'),false);
+ key('Tab');assert.match(get('#overlay').innerHTML,/Return to the landing nest/);
+ assert.match(get('#reserve-rows').innerHTML,/data-deploy="red" disabled/);
+ field.emit('pointerdown',{clientX:50,clientY:50,button:0,pointerType:'mouse',pointerId:99});
+ stick.onpointerdown({pointerId:99,preventDefault(){assert.fail('modal must block joystick');}});
+ assert.notEqual(field.capture,99);
+ doc.hidden=false;doc.emit('visibilitychange');win.emit('blur');
+ key('e');
+ step(1,10);
+ assert.equal(get('#overlay').hidden,false);
+ assert.match(get('#overlay').innerHTML,/Return to the landing nest/);
+ click('close-dialog');click('pause');click('to-menu');
+ const original=stored;win.emit('pagehide');
+ assert.equal(stored,original);
+
+ const late=createGame();late.time=late.duration-.1;late.day=7;
+ late.units=late.units.slice(0,1);late.units[0].state='idle';late.units[0].x=-21;late.units[0].z=-20;
+ stored=JSON.stringify(late);click('continue');
+ assert.match(get('#objective-text').textContent,/Sunset is close/);
+ key('Tab');click('base-end');assert.match(get('#overlay').innerHTML,/1 scout is currently/);
+ click('keep-day');step();
+ assert.equal(JSON.parse(stored).phase,'sunset');
+ click('help');key('Escape');assert.match(get('#overlay').innerHTML,/Until the morning/);
+ key('Escape');assert.match(get('#overlay').innerHTML,/Until the morning/);
+ click('save-title');click('continue');assert.match(get('#overlay').innerHTML,/Until the morning/);
+ click('help');click('pause');assert.match(get('#overlay').innerHTML,/Until the morning/);
+ doc.querySelectorAll('[data-zone]').find(b=>b.dataset.zone==='0').click();
+ click('next-day');assert.equal(get('#hud').dataset.day,8);
+
+ for(const result of ['won','lost']){
+  click('pause');click('to-menu');const final=createGame();final.phase=result;final.day=30;
+  stored=JSON.stringify(final);click('continue');
+  assert.match(get('#overlay').innerHTML,result==='won'?/A way back to the stars/:/Thirty days have passed/);
+  key('Escape');assert.equal(get('#overlay').hidden,false);
+  click('final-title');assert.equal(get('#menu').hidden,false);
+  click('continue');click('retry');
+  assert.equal(get('#hud').dataset.day,1);
+ }
+ click('pause');click('to-menu');click('start');click('confirm-start');
+ assert.equal(get('#hud').dataset.parts,0);
+ click('pause');click('to-menu');
+ const delivery=createGame(),part=delivery.objects.find(o=>o.kind==='part'),scout=delivery.units[0];
+ Object.assign(part,{x:0,z:15,weight:1,maxCarriers:1});
+ Object.assign(scout,{x:0,z:15,state:'carry',target:part.id});
+ delivery.units=[scout];delivery.objects=[part];
+ stored=JSON.stringify(delivery);click('continue');step();
+ assert.equal(get('#parts').textContent,'01');
+ assert.match(get('#toast').textContent,/Recovered/);
+ assert.ok(tones.includes(520));
+}
+
+async function verifyTargetCards(){
+ const {createGame}=await import('../../../src/game.ts');
+ const field=get('#world');
+ for(const kind of ['part','gate','enemy','bomb','nectar','pellet']){
+  click('pause');click('to-menu');
+  const fixture=createGame();
+  const job=fixture.objects.find(o=>o.kind===kind);
+  assert.ok(job,kind);
+  fixture.aim={x:job.x,z:job.z};
+  fixture.objects=[{...job,id:9999,done:true},job];
+  fixture.recovered=1;fixture.recoveredRequired=1;fixture.recoveredIds=[2];
+  stored=JSON.stringify(fixture);click('continue');step();
+  assert.equal(get('#target-kind').textContent,kind.toUpperCase());
+  field.emit('pointermove',{clientX:job.workX??job.x,clientY:job.workZ??job.z});step();
+  assert.equal(get('#target-card').hidden,false);
+  assert.equal(get('#target-kind').textContent,kind.toUpperCase());
+  assert.match(get('#objective-text').textContent,/Work in parallel/);
+  if(kind==='bomb')assert.match(get('#target-detail').textContent,/Spark scouts/);
+  if(kind==='nectar')assert.match(get('#target-detail').textContent,/Flower scouts/);
+  if(kind==='gate')assert.match(get('#target-detail').textContent,/Throw scouts to work/);
+  if(kind==='pellet')assert.match(get('#target-name').textContent,/pellet/i);
+  field.emit('pointermove',{clientX:300,clientY:300});step();
+  assert.equal(get('#target-card').hidden,true);
+ }
+}
