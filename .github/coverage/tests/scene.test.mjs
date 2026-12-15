@@ -42,3 +42,36 @@ test('real scene owns resize/camera, visual state, cached rig/labels and disposa
  game.zone=1;view.render(game,.1);assert.ok(batches.every(x=>x.geometry.disposed));assert.ok(water.every(x=>x.material.disposed));
  view.dispose();assert.equal(r.disposed,true);assert.equal(handlers.has('resize'),false);
 });
+
+test('scene swaps a winding-up enemy for a carcass and keeps a completed bridge visible',async()=>{
+ const {createScene}=await import('../../../src/scene.ts');
+ const container=Object.assign(new El(),{clientWidth:800,clientHeight:600}), labels=new El();
+ const view=createScene(container,labels), r=renderers.at(-1);
+ try {
+  const game=createGame();
+  const enemy=game.objects.find(o=>o.kind==='enemy');
+  const bridge=game.objects.find(o=>o.kind==='bridge');
+  assert.ok(enemy&&bridge);
+  const scout=game.units[0];scout.state='seed';
+  enemy.windup=1;
+  view.render(game,.1,{activeTarget:enemy});
+  const objects=r.scene.children.filter(o=>o instanceof Group)[1];
+  const enemyRig=objects.children.find(o=>o.userData.kind==='enemy'&&o.position.x===enemy.x&&o.position.z===enemy.z);
+  assert.ok(enemyRig);
+  const enemyLabel=labels.children.find(el=>el.dataset.objectId===enemy.id);
+  assert.match(enemyLabel.innerHTML,/RECALL/);
+  Object.assign(enemy,{kind:'carcass',windup:0,carriers:2});
+  Object.assign(bridge,{done:true,hp:0});
+  view.render(game,.1);
+  assert.equal(objects.children.includes(enemyRig),false);
+  assert.ok(objects.children.some(o=>o.userData.kind==='carcass'));
+  assert.match(enemyLabel.innerHTML,/2 \/ .*carrying/);
+  enemy.carriers=0;enemy.x=26;view.render(game,.1);
+  assert.match(enemyLabel.innerHTML,/0 \/ .*carrying/);
+  assert.equal(enemyLabel.style.display,'none');
+  const bridgeRig=objects.children.find(o=>o.userData.kind==='bridge'&&o.position.x===bridge.x&&o.position.z===bridge.z);
+  assert.equal(bridgeRig.visible,true);
+  assert.ok(bridgeRig.children.every(o=>o.visible));
+  assert.equal(labels.children.find(el=>el.dataset.objectId===bridge.id).style.display,'none');
+ } finally {view.dispose();}
+});

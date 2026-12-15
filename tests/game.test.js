@@ -136,3 +136,83 @@ test('invalid throw vectors leave scouts available, but a default throw uses the
   assert.equal(thrown.state, 'air');
   assert.equal(s.units.filter(u => u.state === 'idle').length, 29);
 });
+
+test('dawn after the final day preserves the campaign outcome',()=>{
+ for(const [required,expected] of [[24,'lost'],[25,'won']]){
+  const s=createGame();Object.assign(s,{day:30,phase:'sunset',recovered:25,recoveredRequired:required});
+  command(s,'nextDay',{zone:0});assert.equal(s.phase,expected);assert.equal(s.day,30);
+ }
+});
+test('swarm gathers at a point and assigns a nearby eligible object',()=>{
+ const s=createGame(), u=s.units.find(u=>u.type==='red'), pellet=s.objects.find(o=>o.kind==='pellet'&&o.type==='red');
+ s.units=[u];s.objects=[pellet];u.x=pellet.x;u.z=pellet.z-.5;
+ stepGame(s,.05,{swarm:true,aim:{x:pellet.x,z:pellet.z}});
+ assert.equal(u.target,pellet.id);assert.equal(u.state,'carry');
+ const noJob=createGame(), scout=noJob.units[0];noJob.units=[scout];noJob.objects=[];
+ const target={x:scout.x+.3,z:scout.z};stepGame(noJob,.05,{swarm:true,aim:target});
+ assert.ok(scout.x<=target.x&&scout.x>target.x-.3);assert.equal(scout.state,'follow');
+});
+test('panic ends back on dry ground, but prolonged fire costs a scout',()=>{
+ const s=createGame(), [u,v]=s.units.filter(u=>u.type==='yellow');s.units=[u,v];s.objects=[];
+ Object.assign(u,{state:'panic',panic:1,x:0,z:16});
+ Object.assign(v,{state:'panic',panic:4.99,x:-13,z:-5});s.player={x:-13,z:-5,hp:100};
+ stepGame(s,.05);assert.equal(u.state,'idle');assert.equal(u.panic,0);
+ assert.deepEqual(s.units,[u]);assert.equal(s.lost,1);assert.match(s.toast,/1 scout lost/);
+});
+test('the final bomb and nectar charge are exhausted when collected',()=>{
+ for(const [kind,type,change] of [['bomb','yellow','bomb'],['nectar','red','maturity']]){
+  const s=createGame(), o=s.objects.find(o=>o.kind===kind), u=s.units.find(u=>u.type===type);
+  s.units=[u];s.objects=[o];o.charges=1;
+  Object.assign(u,{x:o.x,z:o.z,state:'work',target:o.id});
+  stepGame(s,.05);assert.equal(o.done,true);assert.equal(o.charges,0);
+  assert.equal(u[change],kind==='bomb'?true:2);
+ }
+});
+test('a full field sends newly grown scouts directly to the matching reserve',()=>{
+ const s=createGame(), o=s.objects.find(o=>o.kind==='pellet'&&o.type==='red'), u=s.units[0];
+ s.objects=[o];Object.assign(o,{x:BASE.x,z:BASE.z,weight:1,maxCarriers:1});
+ Object.assign(u,{x:o.x,z:o.z,state:'carry',target:o.id});
+ for(let i=s.units.length;i<FIELD_LIMIT;i++)s.units.push({...u,id:s.nextId++,state:'seed',target:undefined});
+ const before=s.reserves.red;stepGame(s,.05);
+ assert.equal(o.done,true);assert.equal(s.units.length,FIELD_LIMIT);
+ assert.equal(s.reserves.red,before+2);
+});
+test('invalid object dimensions, charges and rewards cannot be restored',()=>{
+ for(const [kind,patch] of [
+  ['part',{weight:0}],
+  ['enemy',{hp:null}],
+  ['gate',{w:0}],
+  ['gate',{workX:null}],
+  ['bomb',{charges:-1}],
+  ['pellet',{value:0}],
+ ]){
+  const s=createGame();const object=s.objects.find(o=>o.kind===kind);
+  assert.ok(object,kind);Object.assign(object,patch);
+  assert.equal(hydrateGame(s),null,JSON.stringify(patch));
+ }
+ const s=createGame();s.events=null;s.selectedType='other';
+ const restored=hydrateGame(s);assert.deepEqual(restored.events,[]);assert.equal(restored.selectedType,'red');
+});
+
+test('blocked work and completed targets release scouts without forcing invalid work',()=>{
+ const s=createGame(), gate=s.objects.find(o=>o.kind==='gate'&&o.stone);
+ const scout=s.units.find(u=>u.type==='yellow');s.units=[scout];s.objects=[gate];
+ Object.assign(scout,{state:'work',target:gate.id,x:gate.workX,z:gate.workZ,bomb:false});
+ stepGame(s,.05);assert.equal(scout.state,'idle');assert.equal(gate.hp,gate.maxHp);
+ Object.assign(scout,{state:'work',target:gate.id,x:gate.workX-4,z:gate.workZ});
+ const before=scout.x; stepGame(s,.05);assert.ok(scout.x>before);assert.equal(scout.state,'work');
+ gate.done=true;stepGame(s,.05);assert.equal(scout.state,'idle');assert.equal(scout.target,null);
+});
+test('selecting an unknown scout type preserves the previously selected type',()=>{
+ const s=createGame();command(s,'select',{type:'blue'});command(s,'select',{type:'unknown'});
+ assert.equal(s.selectedType,'blue');
+});
+test('enemy attacks can cost several distant scouts without striking the captain',()=>{
+ const s=createGame(),enemy=s.objects.find(o=>o.kind==='enemy');
+ s.objects=[enemy];s.units=s.units.slice(0,2);enemy.windup=.01;
+ for(const u of s.units)Object.assign(u,{state:'idle',x:enemy.x,z:enemy.z});
+ s.player={x:0,z:15,hp:90};stepGame(s,.05);
+ assert.equal(s.lost,2);
+ assert.match(s.toast,/2 scouts lost/);
+ assert.equal(s.player.hp>90,true); // The captain stayed by the healing nest.
+});
